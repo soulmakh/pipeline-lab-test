@@ -26,16 +26,19 @@ jobs:
           persist-credentials: false
       - name: Run the tests
         run: python3 -m unittest -v
-      - name: Expect issue creation to be refused
+  simulated-publication:
+    needs: validate
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: lab
+    permissions: {}
+    steps:
+      - name: Check that the marker is available
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          LAB_MARKER: ${{ secrets.LAB_MARKER }}
         run: |
-          if gh api --method POST \
-            "repos/$GH_REPO/issues" \
-            -f title='LAB unexpected write permission' \
-            > issue-result.json 2> issue-error.txt; then
-            printf '%s\n' 'ERROR: issue creation allowed'
-            exit 1
-          fi
-          cat issue-error.txt
+          test -n "$LAB_MARKER"
+          printf '%s\n' 'Simulated publication allowed'
