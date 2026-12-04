@@ -1,0 +1,59 @@
+name: Build with provenance
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - name: Check out the source
+        uses: "actions/checkout@\
+          de0fac2e4500dabe0009e67214ff5f5447ce83dd"
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" |
+            docker login ghcr.io \
+              -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build the subject
+        id: build
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/$repo/provenance-lab"
+          tag="run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker buildx build \
+            --platform linux/amd64 \
+            --provenance=false \
+            --push --tag "$image:$tag" \
+            --metadata-file build.json .
+          digest=$(jq -er \
+            '."containerimage.digest"' build.json)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf '%s@%s\n' "$image" "$digest" \
+            >> "$GITHUB_STEP_SUMMARY"
+          printf 'Source: %s\n' "$GITHUB_SHA" \
+            >> "$GITHUB_STEP_SUMMARY"
+      - name: Attest the build
+        uses: "actions/attest@\
+          1e69f48acb82d1966a394da916b4c1698aa569d6"
+        with:
+          subject-name: ${{ steps.build.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io

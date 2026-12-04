@@ -1,1 +1,1 @@
-A teaching artifact signed by GitHub Actions.
+A teaching artifact for the provenance experiment.
